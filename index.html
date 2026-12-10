@@ -42,7 +42,7 @@ and compare your pitch curve with the reference shape, side by side.</p>
     <button data-tone="3">▶ Tone 3 mǎ</button>
     <button data-tone="4">▶ Tone 4 mà</button>
   </div>
-  <p class="legend" id="toneState">Click a button to hear the reference contour (live synthesis — the shape you see is the pitch you hear).</p>
+  <p class="legend" id="toneState">Click a button to hear the reference contour (vowel-formant synthesis — the shape you see is the pitch you hear).</p>
 </div>
 
 <div class="card">
@@ -98,18 +98,23 @@ async function playTone(tone){
     };
     const curve = new Float32Array(n);
     for(let i=0;i<n;i++) curve[i] = contours[tone](i/(n-1));
-    // 12-harmonic buzz (vowel-like)
+    // 12-harmonic buzz (steeper slope = less harsh) + vowel "a" formants
     const real = new Float32Array(13), imag = new Float32Array(13);
-    for(let h=1; h<=12; h++) imag[h] = -Math.pow(h, -1.4) * 4; // scaled for audible level
+    for(let h=1; h<=12; h++) imag[h] = -Math.pow(h, -2.4) * 6; // scaled for audible level
     const wave = ac.createPeriodicWave(real, imag, {disableNormalization: false});
     const osc = ac.createOscillator(); osc.setPeriodicWave(wave);
     osc.frequency.setValueCurveAtTime(curve, ac.currentTime, dur);
+    // vowel "a" formants (F1 ~730 Hz, F2 ~1090 Hz) in parallel = much more vocal, less "horn"
+    const bp1 = ac.createBiquadFilter(); bp1.type="bandpass"; bp1.frequency.value=730; bp1.Q.value=6; const g1=ac.createGain(); g1.gain.value=1.0;
+    const bp2 = ac.createBiquadFilter(); bp2.type="bandpass"; bp2.frequency.value=1090; bp2.Q.value=7; const g2=ac.createGain(); g2.gain.value=0.45;
     const g = ac.createGain();
     g.gain.setValueAtTime(0.0001, ac.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.5, ac.currentTime+0.05);
-    g.gain.setValueAtTime(0.5, ac.currentTime+dur-0.08);
+    g.gain.exponentialRampToValueAtTime(0.4, ac.currentTime+0.05);
+    g.gain.setValueAtTime(0.4, ac.currentTime+dur-0.08);
     g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime+dur);
-    osc.connect(g); g.connect(ac.destination);
+    osc.connect(bp1); bp1.connect(g1); g1.connect(g);
+    osc.connect(bp2); bp2.connect(g2); g2.connect(g);
+    g.connect(ac.destination);
     osc.start(); osc.stop(ac.currentTime+dur+0.02);
     toneState("Playing reference tone "+tone+"… (if silent, check system volume / browser sound)");
   }catch(err){
