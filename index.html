@@ -42,7 +42,7 @@ and compare your pitch curve with the reference shape, side by side.</p>
     <button data-tone="3">▶ Tone 3 mǎ</button>
     <button data-tone="4">▶ Tone 4 mà</button>
   </div>
-  <p class="legend">References are synthesized with the true tone pitch contours (you will hear the shape, not a robot voice reading text). Model audio: © Tone Check demo.</p>
+  <p class="legend" id="toneState">Click a button to hear the reference contour (live synthesis — the shape you see is the pitch you hear).</p>
 </div>
 
 <div class="card">
@@ -74,48 +74,46 @@ and compare your pitch curve with the reference shape, side by side.</p>
 </footer>
 
 <script>
-// ---------- model playback: synthesized tone contours (real pitch shapes) ----------
-// Build a buzzy vocal "ah" whose fundamental follows the standard contour.
-function synthTone(tone){
-  const dur = 0.55; // seconds
-  const sr = 44100;
-  const contour = {
-    1: t=>210,                                        // high flat
-    2: t=>150 + 140*t,                                // rising 150->290 Hz
-    3: t=> t<0.55? 200-90*(t/0.55) : 110+80*((t-0.55)/0.45), // dipping
-    4: t=>280 - 150*t                                 // falling 280->130 Hz
-  }[tone];
-  const oc = new OfflineAudioContext(1, Math.ceil(dur*sr), sr);
-  const buf = oc.createBuffer(1, Math.ceil(dur*sr), sr);
-  const ch = buf.getChannelData(0);
-  let phase = 0, peak = 0;
-  for(let i=0;i<ch.length;i++){
-    const t = i/ch.length;
-    const f0 = contour(t);
-    phase += 2*Math.PI*f0/sr;
-    let s = 0;
-    for(let h=1; h<=12; h++) s += Math.sin(h*phase)/Math.pow(h,1.3);
-    const env = Math.min(1, i/2205) * Math.min(1, (ch.length-i)/4410); // 50ms attack/release
-    ch[i] = s * 0.4 * env;
-    if(Math.abs(ch[i])>peak) peak=Math.abs(ch[i]);
-  }
-  if(peak>0){ for(let i=0;i<ch.length;i++) ch[i] = ch[i]/peak*0.75; } // normalize
-  // vowel-ish lowpass + gentle master gain
-  const src = oc.createBufferSource(); src.buffer = buf;
-  const lp = oc.createBiquadFilter(); lp.type="lowpass"; lp.frequency.value=1800;
-  const g = oc.createGain(); g.gain.value=1.0;
-  src.connect(lp); lp.connect(g); g.connect(oc.destination);
-  return oc.startRendering();
+// ---------- model playback: live oscillator following real tone contours ----------
+let sharedAC = null;
+function getAC(){
+  if(!sharedAC) sharedAC = new (window.AudioContext||window.webkitAudioContext)();
+  if(sharedAC && sharedAC.state === "suspended") sharedAC.resume();
+  return sharedAC;
+}
+function toneState(msg, isErr){
+  const el = document.getElementById("toneState"); if(el) el.textContent = msg;
 }
 async function playTone(tone){
   try{
-    const buf = await synthTone(tone);
-    const ac = new (window.AudioContext||window.webkitAudioContext)();
-    await ac.resume();
-    const src = ac.createBufferSource(); src.buffer = buf; src.connect(ac.destination); src.start();
-    src.onended = ()=>ac.close();
+    if(!(window.AudioContext||window.webkitAudioContext)){ toneState("Your browser does not support Web Audio. Please use Edge or Chrome.", true); return; }
+    const ac = getAC();
+    const dur = 0.55;
+    const n = 64;
+    const contours = {
+      1: t=>210,                                     // high flat
+      2: t=>150 + 140*t,                             // rising
+      3: t=> t<0.55? 200-90*(t/0.55) : 110+80*((t-0.55)/0.45), // dipping
+      4: t=>280 - 150*t                              // falling
+    };
+    const curve = new Float32Array(n);
+    for(let i=0;i<n;i++) curve[i] = contours[tone](i/(n-1));
+    // 12-harmonic buzz (vowel-like)
+    const real = new Float32Array(13), imag = new Float32Array(13);
+    for(let h=1; h<=12; h++) imag[h] = -Math.pow(h, -1.4) * 4; // scaled for audible level
+    const wave = ac.createPeriodicWave(real, imag, {disableNormalization: false});
+    const osc = ac.createOscillator(); osc.setPeriodicWave(wave);
+    osc.frequency.setValueCurveAtTime(curve, ac.currentTime, dur);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.5, ac.currentTime+0.05);
+    g.gain.setValueAtTime(0.5, ac.currentTime+dur-0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime+dur);
+    osc.connect(g); g.connect(ac.destination);
+    osc.start(); osc.stop(ac.currentTime+dur+0.02);
+    toneState("Playing reference tone "+tone+"… (if silent, check system volume / browser sound)");
   }catch(err){
-    const st=document.getElementById("recState"); if(st) st.textContent="Audio error: "+err.message;
+    toneState("Audio error: " + (err && err.message ? err.message : err), true);
   }
 }
 document.querySelectorAll("[data-tone]").forEach(b=>b.addEventListener("click",()=>playTone(b.dataset.tone)));
