@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tone Check — Video Factory</title>
+<style>
+  body { background:#12141a; color:#e8eaf0; font-family:system-ui,Segoe UI,Arial; padding:16px; max-width:760px; margin:auto; }
+  .card { background:#1b1e27; border-radius:12px; padding:14px; margin:10px 0; }
+  button { background:#2b2f3d; color:#fff; border:0; border-radius:8px; padding:10px 14px; cursor:pointer; margin:4px 2px; }
+  button.primary { background:#6ee7b7; color:#0f172a; font-weight:700; }
+  canvas { width:100%; border-radius:10px; background:#000; }
+  .state { color:#9aa2b1; font-size:.85rem; min-height:1.2em; }
+  table { width:100%; color:#9aa2b1; font-size:.8rem; border-collapse:collapse; }
+  td { padding:2px 6px; border-bottom:1px solid #262a35; }
+</style>
+</head>
+<body>
+<h1>🎬 Tone Check — Video Factory</h1>
+<p>Generates 5 vertical educational videos (720×1280). Each recording is real-time: animated canvas + synthesized tone audio, then auto-downloads a .webm file. Keep the tab focused while rendering.</p>
+<div class="card">
+  <button id="all" class="primary">▶ Generate all 5 videos</button>
+  <button data-one="0">▶ #1 only</button><button data-one="1">▶ #2</button><button data-one="2">▶ #3</button><button data-one="3">▶ #4</button><button data-one="4">▶ #5</button>
+  <div class="state" id="state">Idle.</div>
+</div>
+<canvas id="cv" width="720" height="1280"></canvas>
+<div class="card">
+  <table><thead><tr><th>#</th><th>File</th><th>Duration</th><th>Status</th></tr></thead><tbody id="log">
+  </tbody></table>
+</div>
+<script>
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const state = document.getElementById("state");
+const AC = () => { if(!factoryAC) factoryAC = new AudioContext(); if(factoryAC.state==="suspended") factoryAC.resume(); return factoryAC; };
+let factoryAC = null;
+
+// tone audio (same DSP as Tone Check page)
+function toneAudio(ac, tone, when, dur=0.55){
+  const contours = {1:t=>210,2:t=>150+140*t,3:t=>t<0.55?200-90*(t/0.55):110+80*((t-0.55)/0.45),4:t=>280-150*t};
+  const n=64, curve=new Float32Array(n);
+  for(let i=0;i<n;i++) curve[i]=contours[tone](i/(n-1));
+  const real=new Float32Array(13), imag=new Float32Array(13);
+  for(let h=1;h<=12;h++) imag[h]=-Math.pow(h,-2.4)*6;
+  const wave=ac.createPeriodicWave(real,imag,{disableNormalization:false});
+  const o=ac.createOscillator(); o.setPeriodicWave(wave);
+  o.frequency.setValueCurveAtTime(curve, when, dur);
+  const bp1=ac.createBiquadFilter(); bp1.type="bandpass"; bp1.frequency.value=730; bp1.Q.value=6; const g1=ac.createGain(); g1.gain.value=1.0;
+  const bp2=ac.createBiquadFilter(); bp2.type="bandpass"; bp2.frequency.value=1090; bp2.Q.value=7; const g2=ac.createGain(); g2.gain.value=0.45;
+  const g=ac.createGain();
+  g.gain.setValueAtTime(0.0001,when); g.gain.exponentialRampToValueAtTime(0.5,when+0.05);
+  g.gain.setValueAtTime(0.5,when+dur-0.08); g.gain.exponentialRampToValueAtTime(0.001,when+dur);
+  o.connect(bp1); bp1.connect(g1); g1.connect(g);
+  o.connect(bp2); bp2.connect(g2); g2.connect(g);
+  g.connect(ac.destination);
+  o.start(when); o.stop(when+dur+0.05);
+}
+
+// ---- video scripts (5 educational shorts) ----
+const SCRIPTS = [
+  { file:"1-four-tones-30s.webm", title:"The four tones in 30 seconds",
+    lines:[
+      {t:"Can you hear the difference?",dur:2500,big:"ma"},
+      {t:"Tone 1 — mā · high and flat",dur:2800,syll:"mā",tones:[1],toneAt:400},
+      {t:"Tone 2 — má · rising",dur:2800,syll:"má",tones:[2],toneAt:400},
+      {t:"Tone 3 — mǎ · dipping",dur:2800,syll:"mǎ",tones:[3],toneAt:400},
+      {t:"Tone 4 — mà · falling",dur:2800,syll:"mà",tones:[4],toneAt:400},
+      {t:"Say them in a row: mā má mǎ mà",dur:3200,syll:"mā má mǎ mà",tones:[1,2,3,4],toneAt:300},
+      {t:"This is why Chinese sounds like music 🎵",dur:2800,big:"🎵"},
+    ]},
+  { file:"2-tone-pairs-trap.webm", title:"The tone trap everyone falls into",
+    lines:[
+      {t:"You KNOW the word…",dur:2200,syll:"买 mǎi"},
+      {t:"…but they hear 卖 mài",dur:2600,syll:"卖 mài"},
+      {t:"mǎi (3rd, dip) vs mài (4th, fall)",dur:3000,tones:[3,4],toneAt:400,big:"mǎi ↔ mài"},
+      {t:"One pitch = one meaning",dur:2600,big:"音调 = 意思"},
+      {t:"Train your ear daily → link in bio",dur:2800,big:"→ Tone Check"},
+    ]},
+  { file:"3-say-thank-you.webm", title:"Say THANK YOU like a local",
+    lines:[
+      {t:"xièxie 谢谢",dur:2400,syll:"谢谢 xièxie"},
+      {t:"xiè = 4th tone · fall ↘",dur:2600,syll:"谢 xiè",tones:[4],toneAt:400},
+      {t:"the 2nd xie is light + short",dur:2600,syll:"谢 ·轻"},
+      {t:"Full contour:",dur:2000,tones:[4],toneAt:200},
+      {t:"Practice: “xièxie!” out loud ×3",dur:3200,syll:"谢谢 ×3"},
+      {t:"Free tone trainer → link in bio",dur:2600,big:"→ Tone Check"},
+    ]},
+  { file:"4-nihao-contours.webm", title:"nǐ hǎo — see the tones",
+    lines:[
+      {t:"nǐ hǎo = 3rd tone + 3rd tone",dur:2600,big:"你好"},
+      {t:"Rule: 3rd+3rd → 2nd+3rd",dur:3000,syll:"ní hǎo"},
+      {t:"Say it: ní hǎo (rising→dip)",dur:2800,tones:[2,3],toneAt:300},
+      {t:"Most learners say nǐ hǎo flat. Don't.",dur:3000,big:"✗ ⺌ ✓"},
+      {t:"See your own pitch → link in bio",dur:2800,big:"→ Tone Check"},
+    ]},
+  { file:"5-see-your-pitch.webm", title:"Make tones visible",
+    lines:[
+      {t:"You can't fix what you can't see.",dur:2800,tones:[1],toneAt:300},
+      {t:"Record yourself → see your pitch",dur:2800,big:"🎤 → 📈"},
+      {t:"Compare with the reference curve",dur:2800,tones:[4],toneAt:300},
+      {t:"Tone Check — free demo, no signup",dur:3200,big:"100% free"},
+      {t:"scoutty114514.github.io/dev-microtools",dur:3600,big:"→ start now"},
+    ]},
+];
+
+function drawTextCard(msg, big, showTitle){
+  const W=cv.width, H=cv.height;
+  ctx.fillStyle="#0d0f14"; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle="#6ee7b7"; ctx.font="700 34px Segoe UI, sans-serif";
+  ctx.fillText(showTitle?"Tone Check · tones made visible":"Tone Check", 40, 90);
+  if(big){ ctx.fillStyle="#e8eaf0"; ctx.font="700 96px 'Segoe UI', 'Microsoft YaHei', sans-serif";
+    ctx.textAlign="center"; ctx.fillText(big, W/2, H/2-40); ctx.textAlign="left"; }
+  ctx.fillStyle="#e8eaf0"; ctx.font="500 44px 'Segoe UI', 'Microsoft YaHei', sans-serif";
+  ctx.textAlign="center";
+  wrapText(msg, W/2, big?H/2+120:H/2, W-120, 54);
+  ctx.fillStyle="#4b5563"; ctx.font="26px Segoe UI"; ctx.fillText("Tone Check · scoutty114514.github.io/dev-microtools", W/2, H-60);
+  ctx.textAlign="left";
+}
+function wrapText(text,x,y,maxW,lh){
+  const words=text.split(" "); let line="", yy=y;
+  for(const w of words){
+    const t=line?line+" "+w:w;
+    if(ctx.measureText(t).width>maxW&&line){ ctx.fillText(line,x,yy); line=w; yy+=lh; }
+    else line=t;
+  }
+  if(line) ctx.fillText(line,x,yy);
+}
+
+async function renderScript(idx){
+  const s=SCRIPTS[idx];
+  const stream=cv.captureStream(30);
+  const ac=AC();
+  const dest=ac.createMediaStreamDestination();
+  const acStream=dest.stream;
+  const mixed=new MediaStream([...stream.getVideoTracks(), ...acStream.getAudioTracks()]);
+  const rec=new MediaRecorder(mixed,{mimeType:"video/webm;codecs=vp8,opus", videoBitsPerSecond:2500000, audioBitsPerSecond:128000});
+  const chunks=[]; rec.ondataavailable=e=>chunks.push(e.data);
+  const done=new Promise(r=>rec.onstop=r);
+  rec.start();
+  const t0=performance.now();
+  // schedule audio events
+  let cursor=0;
+  for(const l of s.lines){
+    if(l.toneAt!==undefined&&l.tones){ l.tones.forEach(tn=>toneAudio(ac,tn,(cursor+l.toneAt)/1000)); }
+    cursor+=l.dur;
+  }
+  // frame loop
+  await new Promise(done=>{
+    let i=0, next=performance.now();
+    const tick=()=>{
+      const elapsed=performance.now()-t0;
+      let acc=0,line=null;
+      for(const l of s.lines){ if(elapsed>=acc&&elapsed<acc+l.dur){ line=l; break;} acc+=l.dur; }
+      if(!line){ // outro / end
+        drawTextCard("Follow for more daily Chinese tone tips 👆","Tone Check",true);
+      } else {
+        drawTextCard(line.t, line.big||null, true);
+      }
+      const total=s.lines.reduce((a,l)=>a+l.dur,0)+2400;
+      if(elapsed>=total){ rec.stop(); done(); return; }
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+  const blob=new Blob(chunks,{type:"video/webm"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download=s.file; a.click();
+  return {file:s.file, size:Math.round(blob.size/1024)+" KB"};
+}
+
+const log=document.getElementById("log");
+function addRow(idx, st, size){ const tr=document.createElement("tr"); tr.innerHTML=`<td>${idx+1}</td><td>${SCRIPTS[idx].file}</td><td>${st}</td><td>${size||"—"}</td>`; log.appendChild(tr); }
+
+document.querySelectorAll("[data-one]").forEach(b=>b.addEventListener("click",async()=>{
+  const idx=Number(b.dataset.one); b.disabled=true; document.getElementById("all").disabled=true;
+  state.textContent="Rendering "+SCRIPTS[idx].title+"… keep this tab visible.";
+  const res=await renderScript(idx); addRow(idx,"done",res.size);
+  b.disabled=false; document.getElementById("all").disabled=false; state.textContent="Done ("+SCRIPTS[idx].file+").";
+}));
+
+document.getElementById("all").addEventListener("click",async()=>{
+  document.getElementById("all").disabled=true;
+  for(let i=0;i<SCRIPTS.length;i++){
+    state.textContent="Rendering "+(i+1)+"/5… keep this tab visible.";
+    addRow(i,"rendering…");
+    const res=await renderScript(i);
+    log.lastChild.children[2].textContent="done"; log.lastChild.children[3].textContent=res.size;
+  }
+  document.getElementById("all").disabled=false;
+  state.textContent="All 5 videos rendered and downloaded. Check your Downloads folder.";
+});
+</script>
+</body>
+</html>

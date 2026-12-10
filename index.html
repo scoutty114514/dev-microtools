@@ -226,17 +226,15 @@ function draw(pts){
 }
 
 // ---------- intent ----------
-document.getElementById("wantBtn").addEventListener("click", async ()=>{
+document.getElementById("wantBtn").addEventListener("click", ()=>{
   const em=document.getElementById("em").value.trim();
   const st=document.getElementById("wantState");
   if(!em||!em.includes("@")){ st.textContent="Please enter a valid email."; return; }
-  st.textContent="Saving…";
-  try{
-    // local-only log for the demo build; in production this posts to the owner-validated endpoint
-    const log={email:em, ts:new Date().toISOString()};
-    localStorage.setItem("tonecheck_intent_"+Date.now(), JSON.stringify(log));
-    st.textContent="Thanks! (demo build: your email was stored locally in this browser only — the live version will notify you by email)";
-  }catch(e){ st.textContent="Storage unavailable."; }
+  // mailto = zero-backend, zero-fee delivery & tracking (each intent click lands in our Gmail as an email)
+  const subject=encodeURIComponent("Tone Check — I'd buy this ($19 lifetime)");
+  const body=encodeURIComponent("Please notify me at launch.\n\nMy email: "+em+"\nFeedback (optional):\n\n");
+  window.location.href="mailto:kazuhaonewish@gmail.com?subject="+subject+"&body="+body;
+  st.textContent="Your email app should open — just hit Send to register your interest. Thanks!";
 });
 </script>
 </body>
